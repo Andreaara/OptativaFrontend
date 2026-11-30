@@ -8,8 +8,11 @@ import datetime
 import boto3
 import pymysql
 from decimal import Decimal
+import urllib.request
+DYNAMO_GET_URL = os.environ.get('DYNAMO_GET_URL', 'https://fjnpuuui26.execute-api.us-east-1.amazonaws.com')
+API_VALIDATOR = os.environ.get('API_VALIDATOR', '')
 
-# Configuración desde variables de entorno (sin secretos hardcodeados)
+# Configuración desde variables de entorno
 DB_HOST = os.environ['DB_HOST']
 DB_USER = os.environ.get('DB_USER', 'admin')
 DB_PASS = os.environ['DB_PASS']
@@ -73,6 +76,19 @@ def verify_jwt(event):
         data = json.loads(base64.urlsafe_b64decode(padded))
         if data.get('exp', 0) < time.time():
             return None
+
+        conn = get_conn('mysql_seguridad')
+        try:
+            with conn.cursor() as cur:
+                cur.execute(
+                    "SELECT credencial_id FROM Credenciales WHERE usuario_id = %s AND correo = %s LIMIT 1",
+                    (data.get('usuario_id'), data.get('correo'))
+                )
+                if not cur.fetchone():
+                    return None
+        finally:
+            conn.close()
+
         return data
     except Exception:
         return None
@@ -88,6 +104,35 @@ def registrar_auditoria(entidad_id, usuario_id, accion, detalles):
         })
     except Exception as e:
         print("Error log DynamoDB:", e)
+
+
+def existe_servicio_dynamo(servicio_id, auth_header=''):
+    try:
+        headers = {'Content-Type': 'application/json'}
+        if API_VALIDATOR:
+            headers['x-validador'] = API_VALIDATOR
+            headers['x-api-key'] = API_VALIDATOR
+        if auth_header:
+            headers['Authorization'] = auth_header
+
+        req = urllib.request.Request(DYNAMO_GET_URL, headers=headers)
+        with urllib.request.urlopen(req, timeout=5) as resp:
+            raw = json.loads(resp.read().decode())
+            if isinstance(raw, dict) and isinstance(raw.get('body'), str):
+                raw = json.loads(raw['body'])
+
+            lista = (
+                raw if isinstance(raw, list)
+                else raw.get('servicios') or raw.get('Items') or raw.get('data') or raw.get('body') or []
+            )
+            objetivo = str(servicio_id).strip().upper()
+            return any(
+                str(s.get('servicio_id') or s.get('id') or s.get('codigo') or '').strip().upper() == objetivo
+                for s in lista
+            )
+    except Exception as e:
+        print("Error validando servicio en DynamoDB:", e)
+        return False
 
 # --- HANDLER PRINCIPAL ---
 def lambda_handler(event, context):
@@ -134,7 +179,6 @@ def lambda_handler(event, context):
                 'usuario': {'id': user['usuario_id'], 'nombre': user['nombre'], 'rol': user['rol']}
             })
 
-        # Registro
         if path.endswith('/registro-admin') and method == 'POST':
             conn = get_conn('mysql_seguridad')
             try:
@@ -152,7 +196,7 @@ def lambda_handler(event, context):
                 conn.close()
             return response(201, {'message': 'Usuario registrado con rol FACTURADOR', 'usuario_id': uid})
 
-        # 2. VALIDACIÓN JWT
+        # 2. VALIDACIÓN JWT Y RBAC
         user_auth = verify_jwt(event)
         if not user_auth:
             return response(401, {'error': 'Token JWT inválido, requerido o expirado'})
@@ -163,7 +207,9 @@ def lambda_handler(event, context):
         if rol_actual not in ['ADMIN', 'FACTURADOR', 'AUDITOR']:
             return response(403, {'error': 'Rol no reconocido en el token'})
 
+        # =========================================================
         # MÓDULO SEGURIDAD (RDS 2: mysql_seguridad)
+        # =========================================================
         if '/usuarios' in path:
             if rol_actual != 'ADMIN':
                 return response(403, {'error': 'Acceso denegado: solo ADMIN gestiona usuarios'})
@@ -171,18 +217,42 @@ def lambda_handler(event, context):
             try:
                 with conn.cursor() as cur:
                     if method == 'GET':
-                        cur.execute("SELECT * FROM Usuarios")
+                        cur.execute("SELECT * FROM Usuarios ORDER BY usuario_id DESC")
                         return response(200, cur.fetchall())
+
                     elif method == 'POST':
                         cur.execute(
                             "INSERT INTO Usuarios (nombre, apellido_paterno, apellido_materno, genero, telefono, fecha_nacimiento) VALUES (%s,%s,%s,%s,%s,%s)",
-                            (body['nombre'], body['apellido_paterno'], body.get('apellido_materno'), body.get('genero'), body.get('telefono'), body.get('fecha_nacimiento'))
+                            (body['nombre'], body['apellido_paterno'], body.get('apellido_materno', ''), body.get('genero', ''), body.get('telefono', ''), body.get('fecha_nacimiento', '2000-01-01'))
                         )
                         registrar_auditoria(f"USR-{cur.lastrowid}", uid_actual, "CREAR_USUARIO", {'nombre': body['nombre']})
                         return response(201, {'message': 'Usuario registrado', 'id': cur.lastrowid})
+
+                    elif method == 'PUT':
+                        target_uid = body.get('usuario_id') or query.get('id')
+                        if not target_uid:
+                            return response(400, {'error': 'Se requiere usuario_id para actualizar'})
+                        cur.execute(
+                            """
+                            UPDATE Usuarios
+                            SET nombre=%s, apellido_paterno=%s, apellido_materno=%s, genero=%s, telefono=%s, fecha_nacimiento=%s
+                            WHERE usuario_id=%s
+                            """,
+                            (body['nombre'], body['apellido_paterno'], body.get('apellido_materno', ''), body.get('genero', ''), body.get('telefono', ''), body.get('fecha_nacimiento', '2000-01-01'), target_uid)
+                        )
+                        if cur.rowcount == 0:
+                            return response(404, {'error': f'Usuario {target_uid} no encontrado'})
+                        registrar_auditoria(f"USR-{target_uid}", uid_actual, "EDITAR_USUARIO", {'nombre': body['nombre']})
+                        return response(200, {'message': 'Usuario actualizado en MySQL'})
+
                     elif method == 'DELETE':
-                        cur.execute("DELETE FROM Usuarios WHERE usuario_id=%s", (query.get('id'),))
-                        registrar_auditoria(f"USR-{query.get('id')}", uid_actual, "ELIMINAR_USUARIO", {'id': query.get('id')})
+                        target_uid = query.get('id') or body.get('usuario_id')
+                        if not target_uid:
+                            return response(400, {'error': 'Se requiere usuario_id para eliminar'})
+                        cur.execute("DELETE FROM Usuarios WHERE usuario_id=%s", (target_uid,))
+                        if cur.rowcount == 0:
+                            return response(404, {'error': f'Usuario {target_uid} no encontrado'})
+                        registrar_auditoria(f"USR-{target_uid}", uid_actual, "ELIMINAR_USUARIO", {'id': target_uid})
                         return response(200, {'message': 'Usuario eliminado'})
             finally:
                 conn.close()
@@ -194,25 +264,55 @@ def lambda_handler(event, context):
             try:
                 with conn.cursor() as cur:
                     if method == 'GET':
-                        cur.execute("SELECT c.credencial_id, c.usuario_id, c.rol_id, c.correo, r.rol FROM Credenciales c JOIN Roles r ON c.rol_id = r.rol_id")
+                        cur.execute("SELECT c.credencial_id, c.usuario_id, c.rol_id, c.correo, r.rol FROM Credenciales c JOIN Roles r ON c.rol_id = r.rol_id ORDER BY c.credencial_id DESC")
                         return response(200, cur.fetchall())
+
                     elif method == 'POST':
                         cur.execute(
                             "INSERT INTO Credenciales (usuario_id, rol_id, correo, contrasena) VALUES (%s,%s,%s,%s)",
                             (body['usuario_id'], body.get('rol_id', 2), body['correo'], hash_password(body['contrasena']))
                         )
                         registrar_auditoria(f"CRED-{cur.lastrowid}", uid_actual, "CREAR_CREDENCIAL", {'correo': body['correo'], 'rol_id': body.get('rol_id', 2)})
-                        return response(201, {'message': 'Credencial creada'})
+                        return response(201, {'message': 'Credencial creada', 'id': cur.lastrowid})
+
+                    elif method == 'PUT':
+                        cred_id = body.get('credencial_id') or query.get('id')
+                        if not cred_id:
+                            return response(400, {'error': 'Se requiere credencial_id para actualizar'})
+                        if body.get('contrasena'):
+                            cur.execute(
+                                "UPDATE Credenciales SET usuario_id=%s, rol_id=%s, correo=%s, contrasena=%s WHERE credencial_id=%s",
+                                (body['usuario_id'], body.get('rol_id', 2), body['correo'], hash_password(body['contrasena']), cred_id)
+                            )
+                        else:
+                            cur.execute(
+                                "UPDATE Credenciales SET usuario_id=%s, rol_id=%s, correo=%s WHERE credencial_id=%s",
+                                (body['usuario_id'], body.get('rol_id', 2), body['correo'], cred_id)
+                            )
+                        if cur.rowcount == 0:
+                            return response(404, {'error': f'Credencial {cred_id} no encontrada'})
+                        registrar_auditoria(f"CRED-{cred_id}", uid_actual, "EDITAR_CREDENCIAL", {'correo': body['correo'], 'rol_id': body.get('rol_id', 2)})
+                        return response(200, {'message': 'Credencial actualizada en MySQL'})
+
+                    elif method == 'DELETE':
+                        cred_id = query.get('id') or body.get('credencial_id')
+                        if not cred_id:
+                            return response(400, {'error': 'Se requiere credencial_id para eliminar'})
+                        cur.execute("DELETE FROM Credenciales WHERE credencial_id=%s", (cred_id,))
+                        if cur.rowcount == 0:
+                            return response(404, {'error': f'Credencial {cred_id} no encontrada'})
+                        registrar_auditoria(f"CRED-{cred_id}", uid_actual, "ELIMINAR_CREDENCIAL", {'id': cred_id})
+                        return response(200, {'message': 'Credencial eliminada'})
             finally:
                 conn.close()
 
-
-        # --- CATEGORÍAS (RDS 1: mysql_facturacion) ---
+        # =========================================================
+        # CATEGORÍAS (RDS 1: mysql_facturacion)
+        # =========================================================
         if '/categorias' in path:
             conn = get_conn('mysql_facturacion')
             try:
                 with conn.cursor() as cur:
-                    # Detectar nombre exacto de tabla en RDS (Categorias o Categoria)
                     cur.execute("""
                         SELECT TABLE_NAME FROM INFORMATION_SCHEMA.TABLES
                         WHERE TABLE_SCHEMA = 'mysql_facturacion'
@@ -271,20 +371,22 @@ def lambda_handler(event, context):
                         })
 
                     elif method == 'PUT':
-                        cid = (body.get('categoria_id') or query.get('id') or query.get('categoria_id') or '').strip()
+                        raw_cid = body.get('categoria_id') if body.get('categoria_id') is not None else (query.get('id') or query.get('categoria_id'))
+                        cid = str(raw_cid).strip() if raw_cid is not None else ''
                         if not cid:
                             return response(400, {'error': 'Se requiere categoria_id para actualizar'})
                         cur.execute(
                             f"UPDATE `{tabla_cat}` SET nombre=%s, descripcion=%s WHERE categoria_id=%s",
-                            (body['nombre'].strip(), body.get('descripcion', '').strip(), cid)
+                            (str(body.get('nombre', '')).strip(), str(body.get('descripcion') or '').strip(), cid)
                         )
                         if cur.rowcount == 0:
                             return response(404, {'error': f'Categoría {cid} no encontrada'})
-                        registrar_auditoria(cid, uid_actual, "EDITAR_CATEGORIA", {'nombre': body['nombre']})
+                        registrar_auditoria(cid, uid_actual, "EDITAR_CATEGORIA", {'nombre': body.get('nombre')})
                         return response(200, {'message': 'Categoría actualizada en MySQL'})
 
                     elif method == 'DELETE':
-                        cid = (query.get('id') or query.get('categoria_id') or body.get('categoria_id') or '').strip()
+                        raw_cid = query.get('id') or query.get('categoria_id') or body.get('categoria_id')
+                        cid = str(raw_cid).strip() if raw_cid is not None else ''
                         if not cid:
                             return response(400, {'error': 'Se requiere categoria_id para eliminar'})
                         cur.execute(f"DELETE FROM `{tabla_cat}` WHERE categoria_id=%s", (cid,))
@@ -295,7 +397,9 @@ def lambda_handler(event, context):
             finally:
                 conn.close()
 
+        # =========================================================
         # LOGS DE AUDITORÍA (DynamoDB: Logs_auditoria)
+        # =========================================================
         if '/auditoria' in path and method == 'GET':
             if rol_actual not in ['ADMIN', 'AUDITOR']:
                 return response(403, {'error': 'Acceso denegado: solo ADMIN y AUDITOR consultan logs'})
@@ -304,46 +408,130 @@ def lambda_handler(event, context):
             items.sort(key=lambda x: x.get('timestamp_utc', ''), reverse=True)
             return response(200, items)
 
+        # =========================================================
         # MÓDULO TRANSACCIONAL (RDS 1: mysql_facturacion)
+        # =========================================================
         conn = get_conn('mysql_facturacion')
         try:
             with conn.cursor() as cur:
                 # EMISORES
                 if '/emisores' in path:
                     if method == 'GET':
-                        cur.execute("SELECT * FROM Emisor")
+                        cur.execute("SELECT * FROM Emisor ORDER BY emisor_id DESC")
                         return response(200, cur.fetchall())
+
                     elif method == 'POST':
                         if rol_actual != 'ADMIN':
                             return response(403, {'error': 'Acceso denegado: solo ADMIN registra emisores'})
+                        activo_val = 1 if body.get('activo', 1) in [1, True, '1', 'true'] else 0
                         cur.execute(
                             "INSERT INTO Emisor (usuario_id, rfc, razon_social, regimen_fiscal, email, direccion, activo) VALUES (%s,%s,%s,%s,%s,%s,%s)",
-                            (body.get('usuario_id', uid_actual), body['rfc'], body['razon_social'], body['regimen_fiscal'], body['email'], body.get('direccion', ''), body.get('activo', 1))
+                            (body.get('usuario_id', uid_actual), body['rfc'], body['razon_social'], body['regimen_fiscal'], body['email'], body.get('direccion', ''), activo_val)
                         )
+                        registrar_auditoria(f"EMI-{cur.lastrowid}", uid_actual, "CREAR_EMISOR", {'rfc': body['rfc']})
                         return response(201, {'message': 'Emisor creado', 'id': cur.lastrowid})
+
+                    elif method == 'PUT':
+                        if rol_actual != 'ADMIN':
+                            return response(403, {'error': 'Acceso denegado: solo ADMIN edita emisores'})
+                        emisor_id = body.get('emisor_id') or query.get('id')
+                        if not emisor_id:
+                            return response(400, {'error': 'Se requiere emisor_id para actualizar'})
+                        activo_val = 1 if body.get('activo', 1) in [1, True, '1', 'true'] else 0
+                        cur.execute(
+                            """
+                            UPDATE Emisor
+                            SET rfc=%s, razon_social=%s, regimen_fiscal=%s, email=%s, direccion=%s, activo=%s
+                            WHERE emisor_id=%s
+                            """,
+                            (body['rfc'], body['razon_social'], body['regimen_fiscal'], body['email'], body.get('direccion', ''), activo_val, emisor_id)
+                        )
+                        if cur.rowcount == 0:
+                            return response(404, {'error': f'Emisor {emisor_id} no encontrado'})
+                        registrar_auditoria(f"EMI-{emisor_id}", uid_actual, "EDITAR_EMISOR", {'rfc': body['rfc'], 'activo': activo_val})
+                        return response(200, {'message': 'Emisor actualizado en MySQL'})
+
+                    elif method == 'DELETE':
+                        if rol_actual != 'ADMIN':
+                            return response(403, {'error': 'Acceso denegado: solo ADMIN elimina emisores'})
+                        emisor_id = query.get('id') or body.get('emisor_id')
+                        if not emisor_id:
+                            return response(400, {'error': 'Se requiere emisor_id para eliminar'})
+                        cur.execute("DELETE FROM Emisor WHERE emisor_id=%s", (emisor_id,))
+                        if cur.rowcount == 0:
+                            return response(404, {'error': f'Emisor {emisor_id} no encontrado'})
+                        registrar_auditoria(f"EMI-{emisor_id}", uid_actual, "ELIMINAR_EMISOR", {'emisor_id': emisor_id})
+                        return response(200, {'message': 'Emisor eliminado de MySQL'})
 
                 # RECEPTORES (CLIENTES)
                 if '/receptores' in path:
                     if method == 'GET':
-                        cur.execute("SELECT * FROM Receptor")
+                        cur.execute("SELECT * FROM Receptor ORDER BY cliente_id DESC")
                         return response(200, cur.fetchall())
+
                     elif method == 'POST':
                         if rol_actual not in ['ADMIN', 'FACTURADOR']:
                             return response(403, {'error': 'Acceso denegado: AUDITOR es solo lectura'})
+                        activo_val = 1 if body.get('activo', 1) in [1, True, '1', 'true'] else 0
                         cur.execute(
                             "INSERT INTO Receptor (rfc, razon_social, email, direccion, activo) VALUES (%s,%s,%s,%s,%s)",
-                            (body['rfc'], body['razon_social'], body['email'], body.get('direccion', ''), body.get('activo', 1))
+                            (body['rfc'], body['razon_social'], body['email'], body.get('direccion', ''), activo_val)
                         )
+                        registrar_auditoria(f"REC-{cur.lastrowid}", uid_actual, "CREAR_RECEPTOR", {'rfc': body['rfc']})
                         return response(201, {'message': 'Receptor creado', 'id': cur.lastrowid})
+
+                    elif method == 'PUT':
+                        if rol_actual not in ['ADMIN', 'FACTURADOR']:
+                            return response(403, {'error': 'Acceso denegado: AUDITOR es solo lectura'})
+                        cliente_id = body.get('cliente_id') or query.get('id')
+                        if not cliente_id:
+                            return response(400, {'error': 'Se requiere cliente_id para actualizar'})
+                        activo_val = 1 if body.get('activo', 1) in [1, True, '1', 'true'] else 0
+                        cur.execute(
+                            """
+                            UPDATE Receptor
+                            SET rfc=%s, razon_social=%s, email=%s, direccion=%s, activo=%s
+                            WHERE cliente_id=%s
+                            """,
+                            (body['rfc'], body['razon_social'], body['email'], body.get('direccion', ''), activo_val, cliente_id)
+                        )
+                        if cur.rowcount == 0:
+                            return response(404, {'error': f'Receptor {cliente_id} no encontrado'})
+                        registrar_auditoria(f"REC-{cliente_id}", uid_actual, "EDITAR_RECEPTOR", {'rfc': body['rfc'], 'activo': activo_val})
+                        return response(200, {'message': 'Receptor actualizado en MySQL'})
+
+                    elif method == 'DELETE':
+                        if rol_actual != 'ADMIN':
+                            return response(403, {'error': 'Acceso denegado: solo ADMIN elimina receptores'})
+                        cliente_id = query.get('id') or body.get('cliente_id')
+                        if not cliente_id:
+                            return response(400, {'error': 'Se requiere cliente_id para eliminar'})
+                        cur.execute("DELETE FROM Receptor WHERE cliente_id=%s", (cliente_id,))
+                        if cur.rowcount == 0:
+                            return response(404, {'error': f'Receptor {cliente_id} no encontrado'})
+                        registrar_auditoria(f"REC-{cliente_id}", uid_actual, "ELIMINAR_RECEPTOR", {'cliente_id': cliente_id})
+                        return response(200, {'message': 'Receptor eliminado de MySQL'})
 
                 # FACTURAS
                 if '/facturas' in path:
                     if method == 'GET':
                         cur.execute("SELECT * FROM Factura_encabezado ORDER BY factura_id DESC")
                         return response(200, cur.fetchall())
+
                     elif method == 'POST':
                         if rol_actual not in ['ADMIN', 'FACTURADOR']:
                             return response(403, {'error': 'Acceso denegado: AUDITOR es solo lectura'})
+
+                        cur.execute("SELECT activo FROM Emisor WHERE emisor_id=%s", (body['emisor_id'],))
+                        em_row = cur.fetchone()
+                        if not em_row or not em_row['activo']:
+                            return response(400, {'error': 'El emisor seleccionado no existe o está inactivo'})
+
+                        cur.execute("SELECT activo FROM Receptor WHERE cliente_id=%s", (body['cliente_id'],))
+                        rec_row = cur.fetchone()
+                        if not rec_row or not rec_row['activo']:
+                            return response(400, {'error': 'El receptor seleccionado no existe o está inactivo'})
+
                         cur.execute("CALL sp_generar_folio_atomico('FAC', @nuevo_folio)")
                         cur.execute("SELECT @nuevo_folio AS folio")
                         folio = cur.fetchone()['folio']
@@ -354,6 +542,7 @@ def lambda_handler(event, context):
                         fid = cur.lastrowid
                         registrar_auditoria(f"FAC-{fid}", uid_actual, "CREAR_FACTURA", {'folio': folio})
                         return response(201, {'message': 'Factura creada', 'factura_id': fid, 'folio': folio})
+
                     elif method == 'PUT' and body.get('accion') == 'CANCELAR':
                         if rol_actual != 'ADMIN':
                             return response(403, {'error': 'Acceso denegado: solo ADMIN cancela facturas'})
@@ -374,10 +563,15 @@ def lambda_handler(event, context):
                     elif method == 'POST':
                         if rol_actual not in ['ADMIN', 'FACTURADOR']:
                             return response(403, {'error': 'Acceso denegado: AUDITOR es solo lectura'})
+                        auth_in = (event.get('headers') or {}).get('authorization') or (event.get('headers') or {}).get('Authorization') or ''
+                        servicio_id_clean = str(body.get('servicio_id', '')).strip().upper()
+                        if not existe_servicio_dynamo(servicio_id_clean, auth_in):
+                            return response(400, {'error': f'El servicio {servicio_id_clean} no existe en el catálogo de DynamoDB'})
+
                         subtotal = float(body['cantidad']) * float(body['precio_unitario'])
                         cur.execute(
                             "INSERT INTO Factura_detalles (factura_id, servicio_id, impuesto_id, cantidad, precio_unitario, subtotal) VALUES (%s,%s,%s,%s,%s,%s)",
-                            (body['factura_id'], body['servicio_id'], body.get('impuesto_id', 1), body['cantidad'], body['precio_unitario'], subtotal)
+                            (body['factura_id'], servicio_id_clean, body.get('impuesto_id', 1), body['cantidad'], body['precio_unitario'], subtotal)
                         )
                         cur.execute("CALL sp_calcular_totales_factura(%s, %s)", (body['factura_id'], body.get('aplica_retencion', 0)))
                         cur.execute("CALL sp_aplicar_descuento_volumen(%s)", (body['factura_id'],))
@@ -385,12 +579,15 @@ def lambda_handler(event, context):
                         return response(201, {'message': 'Detalle agregado y totales recalculados con SP'})
 
                     elif method == 'PUT':
+                        auth_in = (event.get('headers') or {}).get('authorization') or (event.get('headers') or {}).get('Authorization') or ''
+                        servicio_id_clean = str(body.get('servicio_id', '')).strip().upper()
+                        if not existe_servicio_dynamo(servicio_id_clean, auth_in):
+                            return response(400, {'error': f'El servicio {servicio_id_clean} no existe en el catálogo de DynamoDB'})
                         if rol_actual not in ['ADMIN', 'FACTURADOR']:
                             return response(403, {'error': 'Acceso denegado: AUDITOR es solo lectura'})
                         detalle_id = body.get('detalle_id') or query.get('id')
                         if not detalle_id:
                             return response(400, {'error': 'Se requiere detalle_id para actualizar'})
-
                         subtotal = float(body['cantidad']) * float(body['precio_unitario'])
                         cur.execute(
                             """
@@ -402,7 +599,6 @@ def lambda_handler(event, context):
                         )
                         if cur.rowcount == 0:
                             return response(404, {'error': f'Detalle {detalle_id} no encontrado'})
-
                         cur.execute("CALL sp_calcular_totales_factura(%s, %s)", (body['factura_id'], body.get('aplica_retencion', 0)))
                         cur.execute("CALL sp_aplicar_descuento_volumen(%s)", (body['factura_id'],))
                         registrar_auditoria(f"DET-{detalle_id}", uid_actual, "EDITAR_DETALLE", body)
@@ -414,12 +610,10 @@ def lambda_handler(event, context):
                         detalle_id = query.get('id') or body.get('detalle_id')
                         if not detalle_id:
                             return response(400, {'error': 'Se requiere detalle_id para eliminar'})
-
                         cur.execute("SELECT factura_id FROM Factura_detalles WHERE detalle_id=%s", (detalle_id,))
                         row_det = cur.fetchone()
                         if not row_det:
                             return response(404, {'error': f'Detalle {detalle_id} no encontrado'})
-
                         fid_padre = row_det['factura_id']
                         cur.execute("DELETE FROM Factura_detalles WHERE detalle_id=%s", (detalle_id,))
                         cur.execute("CALL sp_calcular_totales_factura(%s, 0)", (fid_padre,))
@@ -440,7 +634,6 @@ def lambda_handler(event, context):
                         tipo_tarjeta = str(body.get('tipo_tarjeta', 'Transferencia')).strip()
                         if tipo_tarjeta not in tipos_validos:
                             return response(400, {'error': 'Tipo de tarjeta no válido'})
-
                         cur.execute(
                             "INSERT INTO Pagos (factura_id, monto, tipo_tarjeta) VALUES (%s,%s,%s)",
                             (body['factura_id'], body['monto'], tipo_tarjeta)
@@ -455,17 +648,14 @@ def lambda_handler(event, context):
                         pago_id = body.get('pago_id') or query.get('id')
                         if not pago_id:
                             return response(400, {'error': 'Se requiere pago_id para actualizar'})
-
                         tipo_tarjeta = str(body.get('tipo_tarjeta', '')).strip()
                         if tipo_tarjeta not in tipos_validos:
                             return response(400, {'error': 'Tipo de tarjeta no válido'})
-
                         cur.execute("SELECT factura_id FROM Pagos WHERE pago_id=%s", (pago_id,))
                         row_ant = cur.fetchone()
                         if not row_ant:
                             return response(404, {'error': f'Pago {pago_id} no encontrado'})
                         fid_anterior = row_ant['factura_id']
-
                         cur.execute(
                             "UPDATE Pagos SET factura_id=%s, monto=%s, tipo_tarjeta=%s WHERE pago_id=%s",
                             (body['factura_id'], body['monto'], tipo_tarjeta, pago_id)
@@ -473,7 +663,6 @@ def lambda_handler(event, context):
                         cur.execute("CALL sp_validar_estado_pago(%s)", (fid_anterior,))
                         if int(body['factura_id']) != int(fid_anterior):
                             cur.execute("CALL sp_validar_estado_pago(%s)", (body['factura_id'],))
-
                         registrar_auditoria(f"PAG-{pago_id}", uid_actual, "EDITAR_PAGO", body)
                         return response(200, {'message': 'Pago actualizado y estatus recalculado con SP'})
 
@@ -483,12 +672,10 @@ def lambda_handler(event, context):
                         pago_id = query.get('id') or body.get('pago_id')
                         if not pago_id:
                             return response(400, {'error': 'Se requiere pago_id para eliminar'})
-
                         cur.execute("SELECT factura_id FROM Pagos WHERE pago_id=%s", (pago_id,))
                         row_pago = cur.fetchone()
                         if not row_pago:
                             return response(404, {'error': f'Pago {pago_id} no encontrado'})
-
                         fid_padre = row_pago['factura_id']
                         cur.execute("DELETE FROM Pagos WHERE pago_id=%s", (pago_id,))
                         cur.execute("CALL sp_validar_estado_pago(%s)", (fid_padre,))
@@ -500,6 +687,7 @@ def lambda_handler(event, context):
                     if method == 'GET':
                         cur.execute("SELECT * FROM Impuestos_Historico ORDER BY impuesto_id ASC")
                         return response(200, cur.fetchall())
+
                     elif method == 'POST':
                         if rol_actual != 'ADMIN':
                             return response(403, {'error': 'Acceso denegado: solo ADMIN crea impuestos'})
@@ -507,7 +695,9 @@ def lambda_handler(event, context):
                             "INSERT INTO Impuestos_Historico (nombre_impuesto, tasa_porcentaje, fecha_inicio_vigencia, activo) VALUES (%s, %s, %s, 1)",
                             (body['nombre_impuesto'], body['tasa_porcentaje'], body.get('fecha_inicio_vigencia', datetime.date.today().isoformat()))
                         )
+                        registrar_auditoria(f"IMP-{cur.lastrowid}", uid_actual, "CREAR_IMPUESTO", body)
                         return response(201, {'message': 'Impuesto creado', 'id': cur.lastrowid})
+
                     elif method == 'PUT':
                         if rol_actual != 'ADMIN':
                             return response(403, {'error': 'Acceso denegado: solo ADMIN actualiza tasas'})
@@ -515,22 +705,41 @@ def lambda_handler(event, context):
                         registrar_auditoria(f"IMP-{body['impuesto_id']}", uid_actual, "ACTUALIZAR_IMPUESTO", body)
                         return response(200, {'message': 'Tasa actualizada con Stored Procedure'})
 
+                    elif method == 'DELETE':
+                        if rol_actual != 'ADMIN':
+                            return response(403, {'error': 'Acceso denegado: solo ADMIN desactiva impuestos'})
+                        imp_id = query.get('id') or body.get('impuesto_id')
+                        if not imp_id:
+                            return response(400, {'error': 'Se requiere impuesto_id'})
+                        cur.execute("UPDATE Impuestos_Historico SET activo=0, fecha_fin_vigencia=CURDATE() WHERE impuesto_id=%s", (imp_id,))
+                        registrar_auditoria(f"IMP-{imp_id}", uid_actual, "DESACTIVAR_IMPUESTO", {'impuesto_id': imp_id})
+                        return response(200, {'message': 'Impuesto desactivado'})
+
                 # REPORTES Y STORED PROCEDURES DIRECTOS
-                if '/reportes' in path:
+                if '/reportes' in path and method == 'GET':
                     tipo = query.get('tipo')
                     if tipo == 'cierre':
-                        cur.execute("CALL sp_cierre_fiscal(%s)", (query.get('periodo', '2026-11'),))
+                        periodo = query.get('periodo', datetime.date.today().strftime('%Y-%m'))
+                        cur.execute("CALL sp_cierre_fiscal(%s)", (periodo,))
                         return response(200, cur.fetchall())
                     elif tipo == 'antiguedad':
                         cur.execute("CALL sp_reporte_antiguedad_saldos()")
                         return response(200, cur.fetchall())
                     elif tipo == 'cfdi':
-                        cur.execute("CALL sp_generar_estructura_cfdi(%s)", (query.get('factura_id'),))
+                        fid = query.get('factura_id')
+                        if not fid:
+                            return response(400, {'error': 'Se requiere factura_id para generar CFDI'})
+                        cur.execute("CALL sp_generar_estructura_cfdi(%s)", (fid,))
                         return response(200, cur.fetchone())
+                    return response(400, {'error': 'Tipo de reporte no válido (cierre, antiguedad, cfdi)'})
+
         finally:
             conn.close()
 
-        return response(404, {'error': f'Ruta no encontrada: {path}'})
+        return response(404, {'error': f'Ruta no encontrada: {method} {path}'})
+
+    except pymysql.MySQLError as e:
+        return response(400, {'error': f'Error de base de datos: {e.args[1] if len(e.args) > 1 else str(e)}'})
     except Exception as e:
         print("Error interno:", str(e))
         return response(500, {'error': str(e)})

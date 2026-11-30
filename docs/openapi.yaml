@@ -1,0 +1,137 @@
+openapi: "3.0.3"
+info:
+  title: "APIs de Servicios y Facturación (AWS)"
+  description: "Especificación OpenAPI 3 unificada de las HTTP APIs en AWS API Gateway para OptativaFrontend."
+  version: "1.0.0"
+
+components:
+  securitySchemes:
+    BearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: Token JWT de autorización (Cognito / Authorizer)
+
+paths:
+  /:
+    get:
+      summary: "Mostrar Servicios (AG_mostrarServicio)"
+      description: "Obtiene el listado de servicios registrados."
+      servers:
+        - url: "https://fjnpuuui26.execute-api.us-east-1.amazonaws.com"
+      security:
+        - BearerAuth: []
+      responses:
+        "200":
+          description: "Listado de servicios obtenido exitosamente"
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: object
+        "401":
+          description: "No autorizado"
+
+    post:
+      summary: "Crear Servicio (AG_crearServicio)"
+      description: "Registra un nuevo servicio."
+      servers:
+        - url: "https://y4kx0y3xqi.execute-api.us-east-1.amazonaws.com"
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              example:
+                nombre: "Mantenimiento preventivo"
+                descripcion: "Servicio general"
+                precio: 500
+      responses:
+        "200":
+          description: "Servicio creado exitosamente"
+        "400":
+          description: "Datos inválidos"
+        "401":
+          description: "No autorizado"
+
+    put:
+      summary: "Modificar Servicio (AG_modificarServicio)"
+      description: "Actualiza la información de un servicio existente."
+      servers:
+        - url: "https://h35bqwysm2.execute-api.us-east-1.amazonaws.com"
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              example:
+                id: "1"
+                nombre: "Mantenimiento actualizado"
+                precio: 650
+      responses:
+        "200":
+          description: "Servicio modificado exitosamente"
+        "401":
+          description: "No autorizado"
+
+    delete:
+      summary: "Eliminar Servicio (AG_eliminarServicio)"
+      description: "Elimina un servicio existente."
+      servers:
+        - url: "https://wmf7zl0p80.execute-api.us-east-1.amazonaws.com"
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: id
+          in: query
+          required: false
+          description: "ID del servicio a eliminar (si se envía por query param)"
+          schema:
+            type: string
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              example:
+                id: "1"
+      responses:
+        "200":
+          description: "Servicio eliminado exitosamente"
+        "401":
+          description: "No autorizado"
+
+  /{proxy+}:
+    post:
+      summary: "Facturación RDS (AG_Facturacion_RDS)"
+      description: "Endpoint proxy para operaciones de facturación conectadas a Amazon RDS."
+      servers:
+        - url: "https://zdqh4zqlfl.execute-api.us-east-1.amazonaws.com"
+      parameters:
+        - name: "proxy+"
+          in: "path"
+          description: "Ruta dinámica hacia el recurso de facturación (ej. facturas)"
+          required: true
+          schema:
+            type: "string"
+            default: "facturas"
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              example:
+                servicioId: "1"
+                monto: 500
+      responses:
+        "200":
+          description: "Operación de facturación procesada"

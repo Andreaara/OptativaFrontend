@@ -1,0 +1,734 @@
+{
+  "info": {
+    "_postman_id": "b76fc343-8f6c-4b8d-882a-a2920e462422",
+    "name": "APIs de Servicios y Facturación (AWS)",
+    "description": "Especificación OpenAPI 3 unificada de las HTTP APIs en AWS API Gateway para OptativaFrontend.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json",
+    "_exporter_id": "50263118",
+    "_collection_link": "https://go.postman.co/collection/50263118-b76fc343-8f6c-4b8d-882a-a2920e462422?source=collection_link"
+  },
+  "item": [
+    {
+      "name": "/",
+      "item": [
+        {
+          "name": "Mostrar Servicios (AG_mostrarServicio)",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{bearerToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "https://fjnpuuui26.execute-api.us-east-1.amazonaws.com/",
+              "protocol": "https",
+              "host": [
+                "fjnpuuui26",
+                "execute-api",
+                "us-east-1",
+                "amazonaws",
+                "com"
+              ],
+              "path": [
+                ""
+              ]
+            },
+            "description": "Obtiene el listado de servicios registrados."
+          },
+          "response": [
+            {
+              "name": "Listado de servicios obtenido exitosamente",
+              "originalRequest": {
+                "method": "GET",
+                "header": [
+                  {
+                    "key": "Accept",
+                    "value": "application/json"
+                  },
+                  {
+                    "description": "Added as a part of security scheme: bearer",
+                    "key": "Authorization",
+                    "value": "Bearer <token>"
+                  }
+                ],
+                "url": {
+                  "raw": "https://fjnpuuui26.execute-api.us-east-1.amazonaws.com/",
+                  "protocol": "https",
+                  "host": [
+                    "fjnpuuui26",
+                    "execute-api",
+                    "us-east-1",
+                    "amazonaws",
+                    "com"
+                  ],
+                  "path": [
+                    ""
+                  ]
+                }
+              },
+              "status": "OK",
+              "code": 200,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "cookie": [],
+              "body": "[]"
+            },
+            {
+              "name": "No autorizado",
+              "originalRequest": {
+                "method": "GET",
+                "header": [
+                  {
+                    "description": "Added as a part of security scheme: bearer",
+                    "key": "Authorization",
+                    "value": "Bearer <token>"
+                  }
+                ],
+                "url": {
+                  "raw": "https://fjnpuuui26.execute-api.us-east-1.amazonaws.com/",
+                  "protocol": "https",
+                  "host": [
+                    "fjnpuuui26",
+                    "execute-api",
+                    "us-east-1",
+                    "amazonaws",
+                    "com"
+                  ],
+                  "path": [
+                    ""
+                  ]
+                }
+              },
+              "status": "Unauthorized",
+              "code": 401,
+              "_postman_previewlanguage": "text",
+              "header": [],
+              "cookie": [],
+              "body": ""
+            }
+          ]
+        },
+        {
+          "name": "Crear Servicio (AG_crearServicio)",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{bearerToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"nombre\": \"Mantenimiento preventivo\",\n  \"descripcion\": \"Servicio general\",\n  \"precio\": 500\n}",
+              "options": {
+                "raw": {
+                  "headerFamily": "json",
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "https://y4kx0y3xqi.execute-api.us-east-1.amazonaws.com/",
+              "protocol": "https",
+              "host": [
+                "y4kx0y3xqi",
+                "execute-api",
+                "us-east-1",
+                "amazonaws",
+                "com"
+              ],
+              "path": [
+                ""
+              ]
+            },
+            "description": "Registra un nuevo servicio."
+          },
+          "response": [
+            {
+              "name": "Servicio creado exitosamente",
+              "originalRequest": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  },
+                  {
+                    "description": "Added as a part of security scheme: bearer",
+                    "key": "Authorization",
+                    "value": "Bearer <token>"
+                  }
+                ],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"nombre\": \"Mantenimiento preventivo\",\n  \"descripcion\": \"Servicio general\",\n  \"precio\": 500\n}",
+                  "options": {
+                    "raw": {
+                      "headerFamily": "json",
+                      "language": "json"
+                    }
+                  }
+                },
+                "url": {
+                  "raw": "https://y4kx0y3xqi.execute-api.us-east-1.amazonaws.com/",
+                  "protocol": "https",
+                  "host": [
+                    "y4kx0y3xqi",
+                    "execute-api",
+                    "us-east-1",
+                    "amazonaws",
+                    "com"
+                  ],
+                  "path": [
+                    ""
+                  ]
+                }
+              },
+              "status": "OK",
+              "code": 200,
+              "_postman_previewlanguage": "text",
+              "header": [],
+              "cookie": [],
+              "body": ""
+            },
+            {
+              "name": "Datos inválidos",
+              "originalRequest": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  },
+                  {
+                    "description": "Added as a part of security scheme: bearer",
+                    "key": "Authorization",
+                    "value": "Bearer <token>"
+                  }
+                ],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"nombre\": \"Mantenimiento preventivo\",\n  \"descripcion\": \"Servicio general\",\n  \"precio\": 500\n}",
+                  "options": {
+                    "raw": {
+                      "headerFamily": "json",
+                      "language": "json"
+                    }
+                  }
+                },
+                "url": {
+                  "raw": "https://y4kx0y3xqi.execute-api.us-east-1.amazonaws.com/",
+                  "protocol": "https",
+                  "host": [
+                    "y4kx0y3xqi",
+                    "execute-api",
+                    "us-east-1",
+                    "amazonaws",
+                    "com"
+                  ],
+                  "path": [
+                    ""
+                  ]
+                }
+              },
+              "status": "Bad Request",
+              "code": 400,
+              "_postman_previewlanguage": "text",
+              "header": [],
+              "cookie": [],
+              "body": ""
+            },
+            {
+              "name": "No autorizado",
+              "originalRequest": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  },
+                  {
+                    "description": "Added as a part of security scheme: bearer",
+                    "key": "Authorization",
+                    "value": "Bearer <token>"
+                  }
+                ],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"nombre\": \"Mantenimiento preventivo\",\n  \"descripcion\": \"Servicio general\",\n  \"precio\": 500\n}",
+                  "options": {
+                    "raw": {
+                      "headerFamily": "json",
+                      "language": "json"
+                    }
+                  }
+                },
+                "url": {
+                  "raw": "https://y4kx0y3xqi.execute-api.us-east-1.amazonaws.com/",
+                  "protocol": "https",
+                  "host": [
+                    "y4kx0y3xqi",
+                    "execute-api",
+                    "us-east-1",
+                    "amazonaws",
+                    "com"
+                  ],
+                  "path": [
+                    ""
+                  ]
+                }
+              },
+              "status": "Unauthorized",
+              "code": 401,
+              "_postman_previewlanguage": "text",
+              "header": [],
+              "cookie": [],
+              "body": ""
+            }
+          ]
+        },
+        {
+          "name": "Modificar Servicio (AG_modificarServicio)",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{bearerToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"id\": \"1\",\n  \"nombre\": \"Mantenimiento actualizado\",\n  \"precio\": 650\n}",
+              "options": {
+                "raw": {
+                  "headerFamily": "json",
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "https://h35bqwysm2.execute-api.us-east-1.amazonaws.com/",
+              "protocol": "https",
+              "host": [
+                "h35bqwysm2",
+                "execute-api",
+                "us-east-1",
+                "amazonaws",
+                "com"
+              ],
+              "path": [
+                ""
+              ]
+            },
+            "description": "Actualiza la información de un servicio existente."
+          },
+          "response": [
+            {
+              "name": "Servicio modificado exitosamente",
+              "originalRequest": {
+                "method": "PUT",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  },
+                  {
+                    "description": "Added as a part of security scheme: bearer",
+                    "key": "Authorization",
+                    "value": "Bearer <token>"
+                  }
+                ],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"id\": \"1\",\n  \"nombre\": \"Mantenimiento actualizado\",\n  \"precio\": 650\n}",
+                  "options": {
+                    "raw": {
+                      "headerFamily": "json",
+                      "language": "json"
+                    }
+                  }
+                },
+                "url": {
+                  "raw": "https://h35bqwysm2.execute-api.us-east-1.amazonaws.com/",
+                  "protocol": "https",
+                  "host": [
+                    "h35bqwysm2",
+                    "execute-api",
+                    "us-east-1",
+                    "amazonaws",
+                    "com"
+                  ],
+                  "path": [
+                    ""
+                  ]
+                }
+              },
+              "status": "OK",
+              "code": 200,
+              "_postman_previewlanguage": "text",
+              "header": [],
+              "cookie": [],
+              "body": ""
+            },
+            {
+              "name": "No autorizado",
+              "originalRequest": {
+                "method": "PUT",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  },
+                  {
+                    "description": "Added as a part of security scheme: bearer",
+                    "key": "Authorization",
+                    "value": "Bearer <token>"
+                  }
+                ],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"id\": \"1\",\n  \"nombre\": \"Mantenimiento actualizado\",\n  \"precio\": 650\n}",
+                  "options": {
+                    "raw": {
+                      "headerFamily": "json",
+                      "language": "json"
+                    }
+                  }
+                },
+                "url": {
+                  "raw": "https://h35bqwysm2.execute-api.us-east-1.amazonaws.com/",
+                  "protocol": "https",
+                  "host": [
+                    "h35bqwysm2",
+                    "execute-api",
+                    "us-east-1",
+                    "amazonaws",
+                    "com"
+                  ],
+                  "path": [
+                    ""
+                  ]
+                }
+              },
+              "status": "Unauthorized",
+              "code": 401,
+              "_postman_previewlanguage": "text",
+              "header": [],
+              "cookie": [],
+              "body": ""
+            }
+          ]
+        },
+        {
+          "name": "Eliminar Servicio (AG_eliminarServicio)",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{bearerToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"id\": \"1\"\n}",
+              "options": {
+                "raw": {
+                  "headerFamily": "json",
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "https://wmf7zl0p80.execute-api.us-east-1.amazonaws.com/?id=string",
+              "protocol": "https",
+              "host": [
+                "wmf7zl0p80",
+                "execute-api",
+                "us-east-1",
+                "amazonaws",
+                "com"
+              ],
+              "path": [
+                ""
+              ],
+              "query": [
+                {
+                  "key": "id",
+                  "value": "string",
+                  "description": "ID del servicio a eliminar (si se envía por query param)"
+                }
+              ]
+            },
+            "description": "Elimina un servicio existente."
+          },
+          "response": [
+            {
+              "name": "Servicio eliminado exitosamente",
+              "originalRequest": {
+                "method": "DELETE",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  },
+                  {
+                    "description": "Added as a part of security scheme: bearer",
+                    "key": "Authorization",
+                    "value": "Bearer <token>"
+                  }
+                ],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"id\": \"1\"\n}",
+                  "options": {
+                    "raw": {
+                      "headerFamily": "json",
+                      "language": "json"
+                    }
+                  }
+                },
+                "url": {
+                  "raw": "https://wmf7zl0p80.execute-api.us-east-1.amazonaws.com/?id=string",
+                  "protocol": "https",
+                  "host": [
+                    "wmf7zl0p80",
+                    "execute-api",
+                    "us-east-1",
+                    "amazonaws",
+                    "com"
+                  ],
+                  "path": [
+                    ""
+                  ],
+                  "query": [
+                    {
+                      "description": "ID del servicio a eliminar (si se envía por query param)",
+                      "key": "id",
+                      "value": "string"
+                    }
+                  ]
+                }
+              },
+              "status": "OK",
+              "code": 200,
+              "_postman_previewlanguage": "text",
+              "header": [],
+              "cookie": [],
+              "body": ""
+            },
+            {
+              "name": "No autorizado",
+              "originalRequest": {
+                "method": "DELETE",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  },
+                  {
+                    "description": "Added as a part of security scheme: bearer",
+                    "key": "Authorization",
+                    "value": "Bearer <token>"
+                  }
+                ],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"id\": \"1\"\n}",
+                  "options": {
+                    "raw": {
+                      "headerFamily": "json",
+                      "language": "json"
+                    }
+                  }
+                },
+                "url": {
+                  "raw": "https://wmf7zl0p80.execute-api.us-east-1.amazonaws.com/?id=string",
+                  "protocol": "https",
+                  "host": [
+                    "wmf7zl0p80",
+                    "execute-api",
+                    "us-east-1",
+                    "amazonaws",
+                    "com"
+                  ],
+                  "path": [
+                    ""
+                  ],
+                  "query": [
+                    {
+                      "description": "ID del servicio a eliminar (si se envía por query param)",
+                      "key": "id",
+                      "value": "string"
+                    }
+                  ]
+                }
+              },
+              "status": "Unauthorized",
+              "code": 401,
+              "_postman_previewlanguage": "text",
+              "header": [],
+              "cookie": [],
+              "body": ""
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "{proxy+}",
+      "item": [
+        {
+          "name": "Facturación RDS (AG_Facturacion_RDS)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"servicioId\": \"1\",\n  \"monto\": 500\n}",
+              "options": {
+                "raw": {
+                  "headerFamily": "json",
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "https://zdqh4zqlfl.execute-api.us-east-1.amazonaws.com/:proxy+",
+              "protocol": "https",
+              "host": [
+                "zdqh4zqlfl",
+                "execute-api",
+                "us-east-1",
+                "amazonaws",
+                "com"
+              ],
+              "path": [
+                ":proxy+"
+              ],
+              "variable": [
+                {
+                  "key": "proxy+",
+                  "value": "facturas",
+                  "description": "Ruta dinámica hacia el recurso de facturación (ej. facturas)"
+                }
+              ]
+            },
+            "description": "Endpoint proxy para operaciones de facturación conectadas a Amazon RDS."
+          },
+          "response": [
+            {
+              "name": "Operación de facturación procesada",
+              "originalRequest": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"servicioId\": \"1\",\n  \"monto\": 500\n}",
+                  "options": {
+                    "raw": {
+                      "headerFamily": "json",
+                      "language": "json"
+                    }
+                  }
+                },
+                "url": {
+                  "raw": "https://zdqh4zqlfl.execute-api.us-east-1.amazonaws.com/:proxy+",
+                  "protocol": "https",
+                  "host": [
+                    "zdqh4zqlfl",
+                    "execute-api",
+                    "us-east-1",
+                    "amazonaws",
+                    "com"
+                  ],
+                  "path": [
+                    ":proxy+"
+                  ],
+                  "variable": [
+                    {
+                      "key": "proxy+",
+                      "value": "facturas",
+                      "description": "Ruta dinámica hacia el recurso de facturación (ej. facturas)"
+                    }
+                  ]
+                }
+              },
+              "status": "OK",
+              "code": 200,
+              "_postman_previewlanguage": "text",
+              "header": [],
+              "cookie": [],
+              "body": ""
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "variable": [
+    {
+      "key": "baseUrl",
+      "value": "/"
+    }
+  ]
+}

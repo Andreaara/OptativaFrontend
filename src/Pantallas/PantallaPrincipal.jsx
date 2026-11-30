@@ -5,7 +5,11 @@ import DataTable from '../Componentes/DataTable.jsx';
 import { AddButton, EditButton, DeleteButton } from '../Componentes/Button.jsx';
 import { apiFetch } from '../Utils/api.js';
 import { obtenerRolActual } from '../Routes/Protectedroutes.jsx';
-import { limpiarTexto, validarTexto } from '../Utils/validaciones.js';
+import {
+  limpiarTexto,
+  validarTexto,
+  validarMontoPositivo,
+} from '../Utils/validaciones.js';
 import {
   alertaExito,
   alertaError,
@@ -17,10 +21,10 @@ import {
 import '../Estilos/Estilos.css';
 
 const API_URLS = {
-  POST: 'https://y4kx0y3xqi.execute-api.us-east-1.amazonaws.com',
-  PUT: 'https://h35bqwysm2.execute-api.us-east-1.amazonaws.com',
-  GET: 'https://fjnpuuui26.execute-api.us-east-1.amazonaws.com',
-  DELETE: 'https://wmf7zl0p80.execute-api.us-east-1.amazonaws.com',
+  POST: import.meta.env.VITE_DYNAMO_POST_URL,
+  PUT: import.meta.env.VITE_DYNAMO_PUT_URL,
+  GET: import.meta.env.VITE_DYNAMO_GET_URL,
+  DELETE: import.meta.env.VITE_DYNAMO_DELETE_URL,
 };
 
 const getHeadersDynamo = () => {
@@ -31,6 +35,44 @@ const getHeadersDynamo = () => {
   if (validador) headers['x-validador'] = validador;
   return headers;
 };
+
+async function fetchDynamoSafe(url, options = {}) {
+  if (!url) {
+    throw new Error('La URL del servicio DynamoDB no está configurada en el archivo .env');
+  }
+
+  const response = await fetch(url, {
+    ...options,
+    headers: {
+      ...getHeadersDynamo(),
+      ...(options.headers || {}),
+    },
+  });
+
+  const rawText = await response.text();
+  let data = null;
+
+  if (rawText) {
+    try {
+      data = JSON.parse(rawText);
+    } catch {
+      data = { message: rawText };
+    }
+  }
+
+  if (!response.ok) {
+    if (response.status === 401) {
+      localStorage.removeItem('token');
+      localStorage.removeItem('usuario');
+    }
+    const mensajeError =
+        (data && (data.error || data.message)) ||
+        `Error HTTP ${response.status}: ${response.statusText || 'Error en AWS DynamoDB'}`;
+    throw new Error(mensajeError);
+  }
+
+  return data;
+}
 
 const normalizarClaveAtributo = (texto) =>
     limpiarTexto(texto)
@@ -46,6 +88,8 @@ const parsearValorAtributo = (valor) => {
   return limpio;
 };
 
+const obtenerPrecioServicio = (s) => s.precio_base ?? s.precio ?? s.costo ?? 0;
+
 export default function PantallaServiciosAWS() {
   const [servicios, setServicios] = useState([]);
   const [categorias, setCategorias] = useState([]);
@@ -58,9 +102,9 @@ export default function PantallaServiciosAWS() {
     servicio_id: '',
     nombre: '',
     categoria_id: '',
+    precio_base: '',
   });
 
-  // Lista editable de características [{ id, clave, valor }]
   const [caracteristicasLista, setCaracteristicasLista] = useState([]);
   const [nuevaClave, setNuevaClave] = useState('');
   const [nuevoValor, setNuevoValor] = useState('');
@@ -69,16 +113,11 @@ export default function PantallaServiciosAWS() {
   const cargarDatos = async () => {
     setCargando(true);
     try {
-      const [resServ, dataCats] = await Promise.all([
-        fetch(API_URLS.GET, { headers: getHeadersDynamo() }),
+      const [dataServ, dataCats] = await Promise.all([
+        fetchDynamoSafe(API_URLS.GET),
         apiFetch('/categorias').catch(() => []),
       ]);
 
-      if (!resServ.ok) {
-        throw new Error(`Error ${resServ.status}: No se pudieron cargar los servicios`);
-      }
-
-      const dataServ = await resServ.json();
       setServicios(Array.isArray(dataServ) ? dataServ : []);
       setCategorias(Array.isArray(dataCats) ? dataCats : []);
     } catch (err) {
@@ -107,6 +146,7 @@ export default function PantallaServiciosAWS() {
       servicio_id: `SERV-${Math.floor(101 + Math.random() * 899)}`,
       nombre: '',
       categoria_id: categorias.length > 0 ? categorias[0].categoria_id : '',
+      precio_base: '',
     });
     setCaracteristicasLista([]);
     setNuevaClave('');
@@ -117,10 +157,12 @@ export default function PantallaServiciosAWS() {
 
   const handleAbrirEditar = (servicio) => {
     setServicioSeleccionado(servicio);
+    const precioActual = obtenerPrecioServicio(servicio);
     setFormData({
       servicio_id: servicio.servicio_id,
       nombre: servicio.nombre || '',
       categoria_id: servicio.categoria_id || (categorias[0]?.categoria_id ?? ''),
+      precio_base: precioActual !== '' ? String(precioActual) : '0',
     });
 
     const objetoCaract =
@@ -188,7 +230,7 @@ export default function PantallaServiciosAWS() {
   const handleGuardar = async (e) => {
     e.preventDefault();
     if (rol !== 'ADMIN') {
-      alertaError('Solo el rol ADMIN puede administrar el catálogo de servicios.');
+      alertaError('Solo el administrador puede administrar el catálogo de servicios.');
       return;
     }
 
@@ -209,7 +251,9 @@ export default function PantallaServiciosAWS() {
       return;
     }
 
-    // Construir y validar el diccionario de características
+    const precioValido = validarMontoPositivo(formData.precio_base, 'Precio Base');
+    if (!precioValido) return;
+
     const caracteristicasObj = {};
     for (const item of caracteristicasLista) {
       const claveLimpia = normalizarClaveAtributo(item.clave);
@@ -236,20 +280,17 @@ export default function PantallaServiciosAWS() {
       servicio_id: idLimpio,
       nombre: nombreValido,
       categoria_id: formData.categoria_id,
+      precio_base: Number(precioValido),
+      ...(esEdicion && servicioSeleccionado.precio !== undefined ? { precio: Number(precioValido) } : {}),
+      ...(esEdicion && servicioSeleccionado.costo !== undefined ? { costo: Number(precioValido) } : {}),
       caracteristicas: caracteristicasObj,
     };
 
     try {
-      const response = await fetch(url, {
+      await fetchDynamoSafe(url, {
         method: metodo,
-        headers: getHeadersDynamo(),
         body: JSON.stringify(payload),
       });
-
-      const resData = await response.json();
-      if (!response.ok) {
-        throw new Error(resData.error || 'Error al procesar la solicitud');
-      }
 
       limpiarEstadoModal();
       await alertaExito(
@@ -276,18 +317,12 @@ export default function PantallaServiciosAWS() {
 
     setCargando(true);
     try {
-      const response = await fetch(
+      await fetchDynamoSafe(
           `${API_URLS.DELETE}?servicio_id=${encodeURIComponent(servicio.servicio_id)}`,
           {
             method: 'DELETE',
-            headers: getHeadersDynamo(),
           }
       );
-
-      const resData = await response.json();
-      if (!response.ok) {
-        throw new Error(resData.error || 'No se pudo eliminar el servicio');
-      }
 
       toast.fire({ icon: 'success', title: `Servicio ${servicio.servicio_id} eliminado` });
       await cargarDatos();
@@ -310,6 +345,7 @@ export default function PantallaServiciosAWS() {
     { label: 'ID Servicio' },
     { label: 'Nombre' },
     { label: 'Categoría' },
+    { label: 'Precio Base' },
     { label: 'Características' },
     ...(rol === 'ADMIN' ? [{ label: 'Acciones', className: 'col-acciones' }] : []),
   ];
@@ -346,6 +382,7 @@ export default function PantallaServiciosAWS() {
                         <td><span className="texto-id">{s.servicio_id}</span></td>
                         <td className="texto-nombre">{s.nombre}</td>
                         <td><span className="chip-categoria">{s.categoria_id}</span></td>
+                        <td><strong>${parseFloat(obtenerPrecioServicio(s) || 0).toFixed(2)}</strong></td>
                         <td>
                   <span className="chip-categoria">
                     {totalCaract} {totalCaract === 1 ? 'atributo' : 'atributos'}
@@ -399,21 +436,34 @@ export default function PantallaServiciosAWS() {
                     />
                   </div>
 
-                  <div style={{ display: 'flex', flexDirection: 'column', width: '100%' }}>
-                    <label className="label">Categoría (desde BD)</label>
-                    <select
-                        value={formData.categoria_id}
-                        onChange={(e) => setFormData({ ...formData, categoria_id: e.target.value })}
-                        className="modal-input"
+                  <div style={{ display: 'grid', gridTemplateColumns: '2fr 1fr', gap: '12px', alignItems: 'end' }}>
+                    <div style={{ display: 'flex', flexDirection: 'column', width: '100%' }}>
+                      <label className="label">Categoría (desde BD)</label>
+                      <select
+                          value={formData.categoria_id}
+                          onChange={(e) => setFormData({ ...formData, categoria_id: e.target.value })}
+                          className="modal-input"
+                          required
+                      >
+                        <option value="">Seleccionar categoría...</option>
+                        {categorias.map((cat) => (
+                            <option key={cat.categoria_id} value={cat.categoria_id}>
+                              {cat.categoria_id} - {cat.nombre}
+                            </option>
+                        ))}
+                      </select>
+                    </div>
+
+                    <Input
+                        label="Precio Base ($)"
+                        type="number"
+                        step="0.01"
+                        min="0.01"
+                        value={formData.precio_base}
+                        onChange={(e) => setFormData({ ...formData, precio_base: e.target.value })}
+                        placeholder="0.00"
                         required
-                    >
-                      <option value="">Seleccionar categoría...</option>
-                      {categorias.map((cat) => (
-                          <option key={cat.categoria_id} value={cat.categoria_id}>
-                            {cat.categoria_id} - {cat.nombre}
-                          </option>
-                      ))}
-                    </select>
+                    />
                   </div>
 
                   {/* SECCIÓN DE CARACTERÍSTICAS DINÁMICAS (NoSQL) */}

@@ -181,20 +181,25 @@ export default function Credenciales() {
 
     const handleDelete = async (credencial_id) => {
         if (rol !== 'ADMIN') {
-            alertaError('Solo el administrador puede eliminar credenciales.');
+            alertaError('Solo el rol ADMIN puede eliminar credenciales.');
             return;
         }
 
         const confirmado = await confirmarEliminar();
         if (!confirmado) return;
 
-        setCredenciales((prev) =>
-            prev.filter((item) => item.credencial_id !== credencial_id)
-        );
-        if (formData.credencial_id === credencial_id) {
-            resetForm();
+        setCargando(true);
+        try {
+            await apiFetch(`/credenciales?id=${credencial_id}`, {
+                method: 'DELETE',
+            });
+            toast.fire({ icon: 'success', title: 'Credencial eliminada de MySQL' });
+            await cargarCredenciales();
+        } catch (err) {
+            alertaError(err.message);
+        } finally {
+            setCargando(false);
         }
-        toast.fire({ icon: 'success', title: 'Credencial eliminada' });
     };
 
     const columnas = [

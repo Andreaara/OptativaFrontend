@@ -137,22 +137,20 @@ export default function Receptor() {
         setCargando(true);
         try {
             if (editando) {
-                setReceptores((prev) =>
-                    prev.map((item) =>
-                        item.cliente_id === formData.cliente_id
-                            ? {
-                                ...item,
-                                rfc: rfcLimpio,
-                                email: emailLimpio,
-                                razon_social: razonValida,
-                                direccion: direccionValida,
-                                activo: formData.activo ? 1 : 0,
-                            }
-                            : item
-                    )
-                );
+                await apiFetch('/receptores', {
+                    method: 'PUT',
+                    body: JSON.stringify({
+                        cliente_id: formData.cliente_id,
+                        rfc: rfcLimpio,
+                        razon_social: razonValida,
+                        email: emailLimpio,
+                        direccion: direccionValida,
+                        activo: formData.activo ? 1 : 0,
+                    }),
+                });
                 resetForm();
-                toast.fire({ icon: 'success', title: 'Receptor actualizado' });
+                await alertaExito('Receptor actualizado en MySQL.');
+                await cargarReceptores();
             } else {
                 await apiFetch('/receptores', {
                     method: 'POST',
@@ -184,11 +182,21 @@ export default function Receptor() {
         const confirmado = await confirmarEliminar();
         if (!confirmado) return;
 
-        setReceptores((prev) => prev.filter((item) => item.cliente_id !== cliente_id));
-        if (formData.cliente_id === cliente_id) {
-            resetForm();
+        setCargando(true);
+        try {
+            await apiFetch(`/receptores?id=${cliente_id}`, {
+                method: 'DELETE',
+            });
+            if (formData.cliente_id === cliente_id) {
+                resetForm();
+            }
+            toast.fire({ icon: 'success', title: 'Receptor eliminado de MySQL' });
+            await cargarReceptores();
+        } catch (err) {
+            alertaError(err.message);
+        } finally {
+            setCargando(false);
         }
-        toast.fire({ icon: 'success', title: 'Receptor eliminado' });
     };
 
     const columnas = [
@@ -198,7 +206,7 @@ export default function Receptor() {
         { label: 'Email' },
         { label: 'Dirección' },
         { label: 'Estado' },
-        ...(rol === 'ADMIN' ? [{ label: 'Acciones', className: 'col-acciones' }] : []),
+        ...(rol !== 'AUDITOR' ? [{ label: 'Acciones', className: 'col-acciones' }] : []),
     ];
 
     return (
@@ -234,11 +242,13 @@ export default function Receptor() {
                                     {item.activo ? 'Activo' : 'Inactivo'}
                                 </span>
                             </td>
-                            {rol === 'ADMIN' && (
+                            {rol !== 'AUDITOR' && (
                                 <td>
                                     <div className="acciones-tabla">
                                         <EditButton onClick={() => handleEdit(item)} />
-                                        <DeleteButton onClick={() => handleDelete(item.cliente_id)} />
+                                        {rol === 'ADMIN' && (
+                                            <DeleteButton onClick={() => handleDelete(item.cliente_id)} />
+                                        )}
                                     </div>
                                 </td>
                             )}

@@ -19,8 +19,13 @@ import {
 } from '../Utils/Alerts.js';
 import '../Estilos/Estilos.css';
 
+const DYNAMO_GET_URL = import.meta.env.VITE_DYNAMO_GET_URL;
+const API_VALIDATOR = import.meta.env.VITE_API_VALIDATOR;
+
 export default function FacturaDetalles() {
     const [detalles, setDetalles] = useState([]);
+    const [facturas, setFacturas] = useState([]);
+    const [servicios, setServicios] = useState([]);
     const [cargando, setCargando] = useState(false);
     const [cfdiJson, setCfdiJson] = useState(null);
     const rol = obtenerRolActual();
@@ -37,11 +42,55 @@ export default function FacturaDetalles() {
     const [editando, setEditando] = useState(false);
     const [modalOpen, setModalOpen] = useState(false);
 
-    const cargarDetalles = async () => {
+    const cargarServiciosDynamo = async () => {
+        if (!DYNAMO_GET_URL) return [];
+        try {
+            const token = localStorage.getItem('token') || sessionStorage.getItem('token') || '';
+            const res = await fetch(DYNAMO_GET_URL, {
+                method: 'GET',
+                headers: {
+                    'Content-Type': 'application/json',
+                    ...(API_VALIDATOR ? { 'x-validador': API_VALIDATOR, 'x-api-key': API_VALIDATOR } : {}),
+                    ...(token ? { Authorization: `Bearer ${token}` } : {}),
+                },
+            });
+            const text = await res.text();
+            let parsed = text ? JSON.parse(text) : [];
+
+            // Si la Lambda devuelve { statusCode, body: "..." }
+            if (parsed && typeof parsed.body === 'string') {
+                parsed = JSON.parse(parsed.body);
+            }
+
+            const lista = Array.isArray(parsed)
+                ? parsed
+                : parsed?.servicios || parsed?.Items || parsed?.data || parsed?.body || [];
+
+            // Normalizar nombres de campos por si varían en DynamoDB
+            return Array.isArray(lista)
+                ? lista.map((s) => ({
+                    servicio_id: s.servicio_id || s.id || s.codigo || '',
+                    nombre: s.nombre || s.nombre_servicio || s.titulo || 'Servicio',
+                    precio_base: s.precio_base ?? s.precio ?? s.costo ?? 0,
+                }))
+                : [];
+        } catch (err) {
+            console.error('Error cargando servicios:', err);
+            return [];
+        }
+    };
+
+    const cargarDatos = async () => {
         setCargando(true);
         try {
-            const data = await apiFetch('/detalles');
-            setDetalles(Array.isArray(data) ? data : []);
+            const [dataDetalles, dataFacturas, dataServicios] = await Promise.all([
+                apiFetch('/detalles'),
+                apiFetch('/facturas').catch(() => []),
+                cargarServiciosDynamo(),
+            ]);
+            setDetalles(Array.isArray(dataDetalles) ? dataDetalles : []);
+            setFacturas(Array.isArray(dataFacturas) ? dataFacturas : []);
+            setServicios(dataServicios);
         } catch (err) {
             alertaError(err.message);
         } finally {
@@ -50,18 +99,24 @@ export default function FacturaDetalles() {
     };
 
     useEffect(() => {
-        cargarDetalles();
+        cargarDatos();
     }, []);
 
     const handleChange = (e) => {
         const { name, value } = e.target;
         const updatedForm = { ...formData, [name]: value };
 
-        if (name === 'cantidad' || name === 'precio_unitario') {
-            const cant = parseFloat(updatedForm.cantidad) || 0;
-            const precio = parseFloat(updatedForm.precio_unitario) || 0;
-            updatedForm.subtotal = (cant * precio).toFixed(2);
+        // Si selecciona un servicio del catálogo, autocompleta su precio_base si existe
+        if (name === 'servicio_id') {
+            const srv = servicios.find((s) => String(s.servicio_id) === String(value));
+            if (srv && srv.precio_base !== undefined) {
+                updatedForm.precio_unitario = parseFloat(srv.precio_base).toFixed(2);
+            }
         }
+
+        const cant = parseFloat(updatedForm.cantidad) || 0;
+        const precio = parseFloat(updatedForm.precio_unitario) || 0;
+        updatedForm.subtotal = (cant * precio).toFixed(2);
 
         setFormData(updatedForm);
     };
@@ -85,7 +140,14 @@ export default function FacturaDetalles() {
     };
 
     const handleEdit = (item) => {
-        setFormData(item);
+        setFormData({
+            ...item,
+            factura_id: String(item.factura_id),
+            servicio_id: String(item.servicio_id),
+            cantidad: String(item.cantidad),
+            precio_unitario: String(item.precio_unitario),
+            subtotal: parseFloat(item.subtotal || 0).toFixed(2),
+        });
         setEditando(true);
         setModalOpen(true);
     };
@@ -93,12 +155,12 @@ export default function FacturaDetalles() {
     const handleSubmit = async (e) => {
         e.preventDefault();
 
-        const facturaIdValido = validarEnteroPositivo(formData.factura_id, 'Factura ID');
+        const facturaIdValido = validarEnteroPositivo(formData.factura_id, 'Factura');
         if (!facturaIdValido) return;
 
         const servicioLimpio = limpiarTexto(formData.servicio_id).toUpperCase();
         if (!servicioLimpio || !/^[A-Z0-9-]{2,20}$/.test(servicioLimpio)) {
-            alertaCamposCaracteres('El ID del Servicio debe tener formato válido (ej. SERV-001).');
+            alertaCamposCaracteres('Selecciona un servicio válido.');
             return;
         }
 
@@ -123,7 +185,7 @@ export default function FacturaDetalles() {
                 });
                 resetForm();
                 await alertaExito('Detalle actualizado y totales recalculados.');
-                await cargarDetalles();
+                await cargarDatos();
             } else {
                 await apiFetch('/detalles', {
                     method: 'POST',
@@ -136,7 +198,7 @@ export default function FacturaDetalles() {
                 });
                 resetForm();
                 await alertaExito('Detalle agregado y totales recalculados.');
-                await cargarDetalles();
+                await cargarDatos();
             }
         } catch (err) {
             alertaError(err.message);
@@ -158,7 +220,7 @@ export default function FacturaDetalles() {
                 resetForm();
             }
             toast.fire({ icon: 'success', title: 'Detalle eliminado de MySQL' });
-            await cargarDetalles();
+            await cargarDatos();
         } catch (err) {
             alertaError(err.message);
         } finally {
@@ -171,7 +233,8 @@ export default function FacturaDetalles() {
         try {
             const data = await apiFetch(`/reportes?tipo=cfdi&factura_id=${facturaId}`);
             setCfdiJson(data);
-            toast.fire({ icon: 'success', title: `CFDI JSON generado para factura #${facturaId}` });
+            const folio = obtenerFolioFactura(facturaId);
+            toast.fire({ icon: 'success', title: `CFDI JSON generado para ${folio}` });
         } catch (err) {
             alertaError(err.message);
         } finally {
@@ -179,10 +242,20 @@ export default function FacturaDetalles() {
         }
     };
 
+    const obtenerFolioFactura = (facturaId) => {
+        const fac = facturas.find((f) => Number(f.factura_id) === Number(facturaId));
+        return fac ? fac.folio : `Factura #${facturaId}`;
+    };
+
+    const obtenerNombreServicio = (servicioId) => {
+        const srv = servicios.find((s) => String(s.servicio_id) === String(servicioId));
+        return srv ? `${srv.servicio_id} - ${srv.nombre}` : servicioId;
+    };
+
     const columnas = [
         { label: 'ID' },
-        { label: 'Factura ID' },
-        { label: 'Servicio ID' },
+        { label: 'Folio Factura' },
+        { label: 'Servicio' },
         { label: 'Cantidad' },
         { label: 'P. Unitario' },
         { label: 'Subtotal' },
@@ -227,8 +300,8 @@ export default function FacturaDetalles() {
                     renderRow={(item) => (
                         <tr key={item.detalle_id} className="fila-servicio">
                             <td><span className="texto-id">{item.detalle_id}</span></td>
-                            <td><span className="texto-id">{item.factura_id}</span></td>
-                            <td><span className="texto-id">{item.servicio_id}</span></td>
+                            <td className="texto-nombre">{obtenerFolioFactura(item.factura_id)}</td>
+                            <td>{obtenerNombreServicio(item.servicio_id)}</td>
                             <td>{item.cantidad}</td>
                             <td>${parseFloat(item.precio_unitario || 0).toFixed(2)}</td>
                             <td><strong>${parseFloat(item.subtotal || 0).toFixed(2)}</strong></td>
@@ -266,26 +339,42 @@ export default function FacturaDetalles() {
                         </h3>
 
                         <form onSubmit={handleSubmit} className="modal-form">
-                            <div style={{ display: 'flex', gap: '12px' }}>
-                                <Input
-                                    label="Factura ID (FK)"
-                                    type="number"
-                                    min="1"
+                            <div style={{ display: 'flex', flexDirection: 'column', width: '100%' }}>
+                                <label className="label">Factura</label>
+                                <select
                                     name="factura_id"
                                     value={formData.factura_id}
                                     onChange={handleChange}
+                                    className="modal-input"
                                     required
-                                />
-                                <Input
-                                    label="ID del Servicio"
-                                    type="text"
+                                >
+                                    <option value="">Seleccionar factura...</option>
+                                    {facturas
+                                        .filter((f) => f.estatus !== 'CANCELADA' || String(f.factura_id) === String(formData.factura_id))
+                                        .map((f) => (
+                                            <option key={f.factura_id} value={f.factura_id}>
+                                                {f.folio} | Total: ${parseFloat(f.total || 0).toFixed(2)} ({f.estatus})
+                                            </option>
+                                        ))}
+                                </select>
+                            </div>
+
+                            <div style={{ display: 'flex', flexDirection: 'column', width: '100%' }}>
+                                <label className="label">Servicio (Catálogo DynamoDB)</label>
+                                <select
                                     name="servicio_id"
                                     value={formData.servicio_id}
                                     onChange={handleChange}
-                                    placeholder="Ej. SERV-001"
-                                    maxLength={20}
+                                    className="modal-input"
                                     required
-                                />
+                                >
+                                    <option value="">Seleccionar servicio...</option>
+                                    {servicios.map((srv) => (
+                                        <option key={srv.servicio_id} value={srv.servicio_id}>
+                                            {srv.servicio_id} - {srv.nombre} (${parseFloat(srv.precio_base || 0).toFixed(2)})
+                                        </option>
+                                    ))}
+                                </select>
                             </div>
 
                             <div style={{ display: 'flex', gap: '12px' }}>

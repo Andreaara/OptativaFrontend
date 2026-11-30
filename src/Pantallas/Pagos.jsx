@@ -190,9 +190,14 @@ export default function Pagos() {
         }
     };
 
+    const obtenerFolioFactura = (facturaId) => {
+        const fac = facturas.find((f) => Number(f.factura_id) === Number(facturaId));
+        return fac ? fac.folio : `Factura #${facturaId}`;
+    };
+
     const columnas = [
         { label: 'ID Pago' },
-        { label: 'ID Factura' },
+        { label: 'Folio Factura' },
         { label: 'Monto' },
         { label: 'Método / Tarjeta' },
         { label: 'Fecha de Pago' },
@@ -250,7 +255,7 @@ export default function Pagos() {
                     renderRow={(item) => (
                         <tr key={item.pago_id} className="fila-servicio">
                             <td><span className="texto-id">{item.pago_id}</span></td>
-                            <td><span className="texto-id">{item.factura_id}</span></td>
+                            <td className="texto-nombre">{obtenerFolioFactura(item.factura_id)}</td>
                             <td><strong>${parseFloat(item.monto || 0).toFixed(2)}</strong></td>
                             <td><span className="chip-categoria">{item.tipo_tarjeta}</span></td>
                             <td>
@@ -298,7 +303,7 @@ export default function Pagos() {
                                         .filter((f) => f.estatus !== 'CANCELADA' || String(f.factura_id) === String(formData.factura_id))
                                         .map((f) => (
                                             <option key={f.factura_id} value={f.factura_id}>
-                                                #{f.factura_id} - {f.folio} | Total: ${parseFloat(f.total || 0).toFixed(2)} ({f.estatus})
+                                                {f.folio} | Total: ${parseFloat(f.total || 0).toFixed(2)} ({f.estatus})
                                             </option>
                                         ))}
                                 </select>

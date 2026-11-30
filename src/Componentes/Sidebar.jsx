@@ -41,10 +41,10 @@ export default function Sidebar() {
                     <span className="material-symbols-outlined logo-icono">dashboard</span>
                     {!colapsado && (
                         <div style={{ display: "flex", flexDirection: "column" }}>
-                            <span className="brand-nombre">MI APP</span>
+                            <span className="brand-nombre">EVANGET</span>
                             {rolActual && (
                                 <span style={{ fontSize: "11px", opacity: 0.85, fontWeight: 600 }}>
-                                    Rol: {rolActual}
+                                    {rolActual}
                                 </span>
                             )}
                         </div>

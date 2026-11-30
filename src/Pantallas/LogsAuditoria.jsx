@@ -52,7 +52,7 @@ export default function LogsAuditoria() {
 
             {cargando && (
                 <div className="cargando-texto">
-                    <span className="spinner" /> Consultando Logs_auditoria en DynamoDB...
+                    <span className="spinner" /> Consultando logs de auditoria...
                 </div>
             )}
 
